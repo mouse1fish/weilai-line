@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>未来时间线 — 无限缩放</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Noto+Sans+SC:wght@300;400;700;900&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#06080f;font-family:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif}
+canvas{display:block;width:100%;height:100%;cursor:grab}
+canvas:active{cursor:grabbing}
+
+#hud{position:fixed;top:0;left:0;right:0;pointer-events:none;z-index:10;padding:20px 28px;display:flex;justify-content:space-between;align-items:flex-start}
+#hud-left{display:flex;flex-direction:column;gap:6px}
+#hud-title{font-family:'Orbitron',monospace;font-size:14px;font-weight:700;color:#00f0ff;letter-spacing:.12em;text-shadow:0 0 12px rgba(0,240,255,.4)}
+#hud-year{font-family:'Orbitron',monospace;font-size:28px;font-weight:900;color:#fff;text-shadow:0 0 20px rgba(0,240,255,.3);transition:opacity .2s}
+#hud-scale{font-size:11px;color:#5a6480;letter-spacing:.05em}
+
+#hud-right{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+#btn-row{display:flex;gap:6px;pointer-events:auto}
+.hud-btn{font-family:'Orbitron',monospace;font-size:10px;letter-spacing:.06em;padding:5px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#8a94b0;cursor:pointer;transition:all .2s;user-select:none;white-space:nowrap}
+.hud-btn:hover{border-color:rgba(0,240,255,.4);color:#00f0ff;background:rgba(0,240,255,.06)}
+.hud-btn.active{border-color:#00f0ff;color:#00f0ff;background:rgba(0,240,255,.1);box-shadow:0 0 8px rgba(0,240,255,.15)}
+
+#legend{pointer-events:auto;display:flex;flex-wrap:wrap;gap:6px;max-width:480px;justify-content:flex-end}
+.leg{display:flex;align-items:center;gap:5px;font-size:10px;color:#8a94b0;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);cursor:pointer;transition:all .2s;user-select:none}
+.leg:hover{border-color:rgba(255,255,255,.2);color:#fff}
+.leg.off{opacity:.3}
+.leg-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+
+#hint{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:10;font-size:12px;color:#4a5270;letter-spacing:.06em;text-align:center;pointer-events:none;animation:hintFade 6s ease forwards}
+@keyframes hintFade{0%,60%{opacity:1}100%{opacity:0}}
+
+#tooltip{position:fixed;z-index:20;pointer-events:none;background:rgba(10,14,28,.95);border:1px solid rgba(0,240,255,.25);border-radius:10px;padding:12px 16px;max-width:280px;box-shadow:0 0 24px rgba(0,240,255,.12);opacity:0;transition:opacity .15s}
+#tooltip.show{opacity:1}
+#tt-name{font-weight:700;font-size:14px;color:#fff;margin-bottom:4px}
+#tt-desc{font-size:12px;color:#8a94b0;line-height:1.5}
+#tt-cat{font-size:10px;margin-top:6px;letter-spacing:.08em;opacity:.7}
+#tt-year{font-family:'Orbitron',monospace;font-size:11px;color:#00f0ff;margin-bottom:6px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div id="hud-left">
+    <div id="hud-title">FUTURE TIMELINE</div>
+    <div id="hud-year"></div>
+    <div id="hud-scale"></div>
+  </div>
+  <div id="hud-right">
+    <div id="btn-row">
+      <button class="hud-btn" id="btnLang" onclick="toggleLang()">EN</button>
+      <button class="hud-btn" id="btnSelAll" onclick="toggleSelectAll()">✕</button>
+    </div>
+    <div id="legend"></div>
+  </div>
+</div>
+
+<div id="hint">滚轮缩放 · 拖拽平移 · 悬停查看详情</div>
+
+<div id="tooltip">
+  <div id="tt-year"></div>
+  <div id="tt-name"></div>
+  <div id="tt-desc"></div>
+  <div id="tt-cat"></div>
+</div>
+
+<script>
+let lang = 'zh';
+
+const CATS = [
+  ['quantum','量子技术','Quantum Tech','#00f0ff'],
+  ['ai','人工智能','AI & Cognition','#ff2d95'],
+  ['bio','生物技术','Biotech','#00ff88'],
+  ['nano','纳米材料','Nano & Materials','#ffb300'],
+  ['energy','能源推进','Energy & Propulsion','#ff6b35'],
+  ['space','空间航天','Space & Aerospace','#a855f7'],
+  ['bci','脑机接口','Brain-Computer','#06d6a0'],
+  ['vr','虚拟现实','VR & AR','#ec4899'],
+  ['compute','计算范式','Computing','#8b5cf6'],
+  ['mfg','极端制造','Extreme Mfg','#f59e0b'],
+  ['elec','电子通信','Electronics & Comms','#10b981'],
+  ['health','健康医疗','Health & Med','#ef4444'],
+  ['robot','机器人','Robotics','#6366f1'],
+  ['agri','农业科技','AgriTech','#84cc16'],
+  ['ocean','海洋环境','Ocean & Env','#0ea5e9'],
+  ['war','地缘冲突','Geopolitics','#ff1744'],
+  ['plague','疫情疾病','Pandemics','#b388ff'],
+  ['disaster','自然灾害','Disasters','#ff9100'],
+  ['history','历史','History','#c8a864']
+];
+
+function catName(i){return lang==='zh'?CATS[i][1]:CATS[i][2]}
+
+const T = [
+[2026,'后量子密码学','Post-Quantum Cryptography','抗量子攻击的安全密码系统','Quantum-resistant secure crypto',0],
+[2027,'量子密码分发','Quantum Key Distribution','绝对安全通信','Unhackable communication',0],
+[2028,'量子传感器','Quantum Sensors','原子级精度测量','Atomic-precision measurement',0],
+[2030,'量子模拟器','Quantum Simulators','模拟复杂量子系统','Simulating complex quantum systems',0],
+[2032,'量子纠错码','Quantum Error Correction','突破量子退相干限制','Overcoming decoherence limits',0],
+[2034,'量子编译优化','Quantum Compiler Optimization','量子电路的简化与门分解技术','Quantum circuit simplification',0],
+[2036,'量子化边缘检测','Quantum Edge Detection','量子特性驱动的图像处理技术','Quantum-driven image processing',0],
+[2038,'量子存储器','Quantum Memory','长时间保存量子态','Long-duration quantum state storage',0],
+[2040,'量子中继器','Quantum Repeaters','远距离量子通信','Long-distance quantum communication',0],
+[2045,'容错量子计算机','Fault-Tolerant Quantum Computer','实现 1000+ 逻辑量子比特','1000+ logical qubits achieved',0],
+[2050,'量子互联网','Quantum Internet','全球量子通信网络','Global quantum communication network',0],
+[2055,'拓扑量子计算','Topological Quantum Computing','利用任意子实现计算','Computing with anyons',0],
+[2060,'量子雷达','Quantum Radar','反隐身探测技术','Anti-stealth detection',0],
+
+[2026,'容器化与 Kubernetes','Containerization & K8s','容器编排技术','Container orchestration',1],
+[2027,'无服务器计算','Serverless Computing','云原生的弹性计算架构','Cloud-native elastic computing',1],
+[2028,'实时流数据处理','Real-time Stream Processing','大数据实时分析技术','Big data real-time analytics',1],
+[2029,'人工智能情绪和表情识别','AI Emotion & Expression Recognition','情感识别与交互','Emotion recognition & interaction',1],
+[2032,'生物启发的人工智能','Bio-inspired AI','进化计算、群体智能等仿生 AI','Evolutionary & swarm intelligence',1],
+[2035,'AI 智能体技术','AI Agent Technology','具身智能、自主决策执行系统','Embodied AI, autonomous agents',1],
+[2038,'神经形态计算','Neuromorphic Computing','模拟大脑结构','Brain-structure simulation',1],
+[2040,'因果推理 AI','Causal Reasoning AI','理解因果关系','Understanding causality',1],
+[2042,'量子机器学习','Quantum Machine Learning','量子算法加速','Quantum algorithm acceleration',1],
+[2045,'脑启发 AI','Brain-inspired AI','模拟认知过程','Cognitive process simulation',1],
+[2048,'情感 AI','Emotional AI','真正理解和产生情感','Genuine emotion understanding',1],
+[2050,'通用人工智能 (AGI)','Artificial General Intelligence','人类级别智能','Human-level intelligence',1],
+[2053,'创造性 AI','Creative AI','自主创新能力','Autonomous innovation capability',1],
+[2055,'集群智能','Swarm Intelligence','超越个体的群体智慧','Super-individual collective wisdom',1],
+[2060,'自主科学家 AI','Autonomous Scientist AI','独立进行科研','Independent scientific research',1],
+[2075,'意识机器','Conscious Machine','具有自我意识的 AI','Self-aware AI',1],
+
+[2026,'mRNA 疫苗技术','mRNA Vaccine Tech','个性化核酸疫苗平台','Personalized nucleic acid vaccine platform',2],
+[2028,'合成生物学育种','Synthetic Bio Breeding','作物性状定向改造技术','Targeted crop trait modification',2],
+[2030,'细菌和微生物制造','Microbial Manufacturing','微生物合成生物材料','Microbial biosynthesis of materials',2],
+[2032,'基因编辑 3.0','Gene Editing 3.0','精确控制表观遗传','Precise epigenetic control',2],
+[2035,'组织工程生物制造','Tissue Engineering Biofabrication','活体 3D 组织结构制造','Living 3D tissue structure manufacturing',2],
+[2036,'混合微生物生物技术','Hybrid Microbial Biotech','人工合成功能微生物','Synthetic functional microorganisms',2],
+[2038,'可编程细胞','Programmable Cells','合成基因电路控制细胞功能','Synthetic gene circuits for cell control',2],
+[2040,'器官 3D 打印','Organ 3D Printing','完整功能器官','Full functional organs',2],
+[2042,'生物催化膜','Biocatalytic Membranes','仿生膜技术','Biomimetic membrane technology',2],
+[2044,'生物电子学和电子制品','Bioelectronics','神经电刺激植入设备','Neural electrostimulation implants',2],
+[2046,'人工光合作用','Artificial Photosynthesis','高效太阳能转换 直接产生燃料','Efficient solar-to-fuel conversion',2],
+[2048,'纳米医疗机器人','Medical Nanobots','体内精准治疗','In-body precision therapy',2],
+[2050,'脑器官培养','Brain Organoid Culture','功能性脑组织','Functional brain tissue',2],
+[2052,'人造细胞和人造生命技术','Artificial Cells & Life','模拟生物细胞功能','Simulating biological cell functions',2],
+[2055,'生物计算机','Biocomputer','DNA 存储与计算','DNA storage & computing',2],
+[2060,'衰老逆转技术','Age Reversal','细胞重编程','Cellular reprogramming',2],
+[2065,'人工子宫','Artificial Womb','体外孕育技术','Ectogenesis technology',2],
+[2075,'人工生命','Artificial Life','从头设计生命体','De novo life design',2],
+[2090,'意识转移','Consciousness Transfer','大脑信息数字化','Brain information digitization',2],
+
+[2026,'壳聚糖基功能降解薄膜','Chitosan Degradable Films','环保可降解包装材料','Eco-friendly degradable packaging',3],
+[2028,'海洋用高效环保稀土基防污剂','Rare-earth Anti-fouling Agents','海洋装备防腐材料','Marine anti-corrosion materials',3],
+[2030,'量子点显示','Quantum Dot Display','完美色彩还原','Perfect color reproduction',3],
+[2032,'石墨烯电子学','Graphene Electronics','超高速器件','Ultra-high-speed devices',3],
+[2035,'纳米制造','Nanomanufacturing','原子分子级材料制造','Atomic/molecular-level manufacturing',3],
+[2036,'仿生材料','Biomimetic Materials','复制生物体物质特性的合成材料','Bio-inspired synthetic materials',3],
+[2038,'结构电池复合材料','Structural Battery Composites','承载与储能一体化材料','Load-bearing energy storage materials',3],
+[2040,'智能纺织品','Smart Textiles','集成电子功能','Integrated electronic functions',3],
+[2042,'自修复材料','Self-healing Materials','自主修复损伤','Autonomous damage repair',3],
+[2045,'超材料','Metamaterials','负折射率材料','Negative refractive index materials',3],
+[2048,'纳米机器人群','Nanoswarm','协同工作系统','Coordinated nanobot systems',3],
+[2050,'四维材料','4D Materials','时间维度可控','Time-dimension controllable',3],
+[2055,'分子组装机','Molecular Assembler','原子级制造','Atomic-level manufacturing',3],
+[2060,'室温超导体','Room-Temp Superconductor','零电阻材料','Zero-resistance material',3],
+[2065,'可编程物质','Programmable Matter','动态改变属性','Dynamically changing properties',3],
+
+[2026,'燃料电池技术','Fuel Cell Technology','氢氧电化学发电','Hydrogen-oxygen electrochemical power',4],
+[2027,'小型模块化反应堆','Small Modular Reactors','安全小型化核能技术','Safe miniaturized nuclear energy',4],
+[2028,'新型制氢和储氢技术','Advanced Hydrogen Production & Storage','高效氢能生产存储','Efficient hydrogen production & storage',4],
+[2030,'交联聚合物回收技术','Crosslinked Polymer Recycling','难回收聚合物环保处理','Eco-friendly recycling of tough polymers',4],
+[2032,'渗透能发电系统','Osmotic Power Generation','盐度差蓝色能源发电','Salinity gradient blue energy',4],
+[2035,'新型负排放技术','Negative Emission Technology','二氧化碳捕集利用存储','CO2 capture, utilization & storage',4],
+[2038,'高超声速技术','Hypersonic Technology','高超声速飞行技术','Hypersonic flight technology',4],
+[2040,'新型离子推进装置','Advanced Ion Propulsion','太空飞行器电推进','Spacecraft electric propulsion',4],
+[2042,'天基太阳能技术','Space-based Solar Power','轨道太阳能收集传输','Orbital solar energy collection',4],
+[2045,'热电转换','Thermoelectric Conversion','废热完全回收','Complete waste heat recovery',4],
+[2048,'超级电容器','Supercapacitors','瞬间充放电','Instant charge/discharge',4],
+[2050,'可控核聚变','Controlled Nuclear Fusion','清洁无限能源','Clean unlimited energy',4],
+[2052,'核动力电池','Nuclear Battery','百年寿命电源','Century-long power source',4],
+[2055,'太阳能卫星','Solar Power Satellites','空间能源收集','Space energy collection',4],
+[2058,'网络无线能量传输和充电','Wireless Power Transmission','远距离无线供电','Long-range wireless power',4],
+[2060,'激光推进','Laser Propulsion','光压驱动航天器','Light-pressure spacecraft propulsion',4],
+[2080,'反物质引擎','Antimatter Engine','星际推进系统','Interstellar propulsion system',4],
+[2100,'零点能量提取','Zero-Point Energy Extraction','真空能量利用','Vacuum energy utilization',4],
+[2120,'曲速引擎','Warp Drive','超光速旅行','Faster-than-light travel',4],
+
+[2026,'极低轨道卫星','Very Low Earth Orbit Satellites','500 公里以下低轨卫星','Sub-500km LEO satellites',5],
+[2028,'微小 SAR 卫星海洋遥感','Micro SAR Ocean Remote Sensing','微型卫星海洋观测','Micro-satellite ocean observation',5],
+[2030,'深空探测机器人','Deep Space Probe Robots','地外天体探测设备','Extraterrestrial exploration devices',5],
+[2035,'太空 3D 打印','Space 3D Printing','就地资源利用','In-situ resource utilization',5],
+[2038,'太空机器人制造','Space Robotic Manufacturing','地外就地制造技术','Off-world in-situ manufacturing',5],
+[2040,'空间核动力和新型空间推进系统','Space Nuclear Power & Propulsion','核动力航天推进','Nuclear-powered space propulsion',5],
+[2045,'小行星采矿','Asteroid Mining','太空资源开发','Space resource exploitation',5],
+[2050,'冷冻休眠','Cryonic Hibernation','长期太空旅行','Long-duration space travel',5],
+[2055,'轨道栖息地','Orbital Habitats','太空城市','Space cities',5],
+[2060,'太空电梯','Space Elevator','低成本进入太空','Low-cost space access',5],
+[2075,'行星工程','Planetary Engineering','改造行星环境','Terraforming',5],
+[2090,'代际飞船','Generation Ships','多代人星际旅行','Multi-generational interstellar travel',5],
+[2100,'反重力技术','Anti-gravity Technology','克服引力','Overcoming gravity',5],
+[2150,'戴森球','Dyson Sphere','恒星能量收集','Stellar energy collection',5],
+[2200,'虫洞生成','Wormhole Generation','时空捷径','Spacetime shortcuts',5],
+
+[2027,'脑机接口（BMI）技术','Brain-Machine Interface','大脑与机器的连接交互','Brain-machine connection',6],
+[2032,'神经假体','Neural Prosthetics','功能替代','Functional replacement',6],
+[2035,'意念控制','Mind Control','思维直接操控','Direct thought control',6],
+[2038,'感官增强','Sensory Augmentation','超人类感知','Superhuman perception',6],
+[2042,'全脑接口','Full Brain Interface','完整神经连接','Complete neural connection',6],
+[2045,'梦境记录','Dream Recording','梦境可视化','Dream visualization',6],
+[2048,'情绪调控','Emotion Regulation','精确情绪控制','Precise emotion control',6],
+[2052,'记忆上传下载','Memory Upload/Download','经验传输','Experience transfer',6],
+[2055,'神经编程','Neural Programming','直接学习技能','Direct skill acquisition',6],
+[2058,'脑脑通信','Brain-to-Brain Communication','思维直接交流','Direct thought communication',6],
+[2070,'数字永生','Digital Immortality','意识云存储','Consciousness cloud storage',6],
+
+[2026,'新型沉浸式界面','Immersive Interfaces','新一代交互显示体验','Next-gen interactive display',7],
+[2028,'数字孪生技术','Digital Twin','物理实体的虚拟映射复刻','Virtual mapping of physical entities',7],
+[2032,'全息投影','Holographic Projection','真实 3D 影像','True 3D imagery',7],
+[2035,'触觉互联网','Haptic Internet','远程触感传输','Remote tactile transmission',7],
+[2038,'物理引擎 AR','Physics Engine AR','真实物理模拟','Real physics simulation',7],
+[2042,'多感官模拟','Multi-sensory Simulation','完整感官体验','Complete sensory experience',7],
+[2045,'记忆宫殿','Memory Palace','3D 信息存储','3D information storage',7],
+[2048,'平行现实','Parallel Reality','多重现实切换','Multiple reality switching',7],
+[2052,'神经 VR','Neural VR','直接刺激大脑','Direct brain stimulation',7],
+[2055,'现实编辑器','Reality Editor','AR 改变物理世界','AR-modified physical world',7],
+[2058,'共享意识空间','Shared Consciousness Space','集体 VR 体验','Collective VR experience',7],
+[2070,'时间膨胀 VR','Time Dilation VR','主观时间加速','Subjective time acceleration',7],
+
+[2027,'神经网络硬件','Neural Network Hardware','硬件级 AI','Hardware-level AI',8],
+[2030,'概率计算','Probabilistic Computing','不确定性处理','Uncertainty processing',8],
+[2035,'DNA 存储','DNA Storage','艾字节级存储','Exabyte-scale storage',8],
+[2038,'光子处理器','Photonic Processor','光速计算','Light-speed computing',8],
+[2040,'量子云','Quantum Cloud','分布式量子计算','Distributed quantum computing',8],
+[2045,'分子计算机','Molecular Computer','分子级处理器','Molecular-level processor',8],
+[2048,'可逆计算','Reversible Computing','零能耗计算','Zero-energy computing',8],
+[2050,'新计算模型','New Computing Models','非传统电路的新型计算架构','Non-traditional computing architectures',8],
+[2055,'生物混合计算','Bio-hybrid Computing','生物 + 硅基混合计算','Bio + silicon hybrid computing',8],
+[2060,'时间晶体计算','Time Crystal Computing','永动计算机','Perpetual computing',8],
+[2080,'四维处理器','4D Processor','时间维度计算','Time-dimension computing',8],
+
+[2026,'深海钻井机器人','Deep-sea Drilling Robots','深海资源开发装备','Deep-sea resource development',9],
+[2028,'低噪声水下航行器','Low-noise Underwater Vehicles','深海探测航行设备','Deep-sea exploration vehicles',9],
+[2032,'4D 打印','4D Printing','时间编程物体','Time-programmed objects',9],
+[2035,'自组装系统','Self-assembly Systems','自主构建','Autonomous construction',9],
+[2038,'分子机器','Molecular Machines','纳米级机械','Nanoscale machinery',9],
+[2042,'原子精度制造','Atomic-precision Manufacturing','原子级控制','Atomic-level control',9],
+[2045,'智能尘埃','Smart Dust','微型传感网络','Micro-sensor networks',9],
+[2048,'相变制造','Phase-change Manufacturing','物质状态控制','Matter state control',9],
+[2052,'自复制机器','Self-replicating Machines','冯·诺依曼机','Von Neumann machines',9],
+[2055,'活体建筑','Living Architecture','生长型结构','Growth-type structures',9],
+[2058,'可编程环境','Programmable Environment','物理世界编程','Physical world programming',9],
+[2080,'时空工程','Spacetime Engineering','局部时空操控','Local spacetime manipulation',9],
+
+[2026,'5G RedCap','5G RedCap','轻量化 5G 适配技术','Lightweight 5G adaptation',10],
+[2027,'物联网通信技术','IoT Communication','万物互联通信协议','Universal connectivity protocols',10],
+[2028,'Matter 1.0 智能家居标准','Matter 1.0 Smart Home','跨设备智能家居协议','Cross-device smart home protocol',10],
+[2030,'海底电缆通信技术','Submarine Cable Communications','跨洋高速通信装备','Transoceanic high-speed comms',10],
+[2035,'6G 通信技术','6G Communications','下一代移动通信技术','Next-gen mobile communications',10],
+[2038,'替代和新型半导体系统','Alternative Semiconductor Systems','化合物半导体','Compound semiconductors',10],
+[2040,'高光谱成像','Hyperspectral Imaging','宽光谱分析技术','Broad-spectrum analysis',10],
+[2042,'毫米波和太赫兹技术','mmWave & THz Technology','超高速通信感知','Ultra-high-speed comms & sensing',10],
+[2045,'新型显微镜技术','Advanced Microscopy','电子束超分辨成像','Electron-beam super-resolution imaging',10],
+[2048,'光子发生器','Photon Generators','单量子光子发射设备','Single quantum photon emitters',10],
+[2050,'等离子体光子学','Plasmonics','纳米结构光电子相互作用','Nanostructure optoelectronic interaction',10],
+
+[2026,'可穿戴健康监测设备','Wearable Health Monitors','日常健康状态监测','Daily health monitoring',11],
+[2027,'精准医疗技术','Precision Medicine','个性化疾病诊疗方案','Personalized diagnosis & treatment',11],
+[2028,'环境 DNA 检测技术','Environmental DNA Detection','生物存在的无创检测','Non-invasive biological detection',11],
+[2030,'抗生素替代品','Antibiotic Alternatives','解决抗生素耐药性','Addressing antibiotic resistance',11],
+[2032,'成体干细胞的生成','Adult Stem Cell Generation','组织修复干细胞技术','Tissue repair stem cell tech',11],
+[2035,'微生物组治疗','Microbiome Therapy','肠道菌群调控疗法','Gut microbiota regulation therapy',11],
+[2038,'个性化 RNA 疗法','Personalized RNA Therapy','定制化 RNA 疾病治疗','Customized RNA disease treatment',11],
+[2040,'基因组装配工具','Genome Assembly Tools','快速基因组分析技术','Rapid genome analysis tech',11],
+[2042,'通量组学','Fluxomics','生物系统代谢分子研究','Metabolic molecule research',11],
+[2045,'抗衰老药物','Anti-aging Drugs','清除衰老细胞延缓衰老','Senolytics for aging delay',11],
+[2048,'感觉检测植入物','Sensory Detection Implants','感知增强植入设备','Perception-enhancing implants',11],
+[2050,'全身芯片装置','Body-on-a-Chip','多器官药物反应模拟','Multi-organ drug response simulation',11],
+
+[2026,'工业协作机器人','Industrial Cobots','人机协同工业机器人','Human-robot collaborative robots',12],
+[2027,'服务机器人','Service Robots','家庭/商用服务机器人','Home/commercial service robots',12],
+[2028,'水下巡航清洁机器人','Underwater Cleaning Robots','养殖网箱巡检清洁','Aquaculture cage inspection',12],
+[2030,'激光杀虫机器人','Laser Pest-control Robots','水产养殖病虫害防治','Aquaculture pest management',12],
+[2035,'全自动驾驶汽车','Fully Autonomous Vehicles','完全无人自动驾驶','Fully driverless vehicles',12],
+[2038,'外骨骼机器人','Exoskeleton Robots','人体助力康复机器人','Human augmentation & rehab robots',12],
+[2040,'软机器人技术','Soft Robotics','柔性材料机器人','Flexible material robots',12],
+[2050,'纳米机器人','Nanorobots','纳米级微型机器人','Nanoscale micro-robots',12],
+
+[2026,'精准农业','Precision Agriculture','物联网大数据驱动的精准种植','IoT & big data driven farming',13],
+[2027,'垂直农业','Vertical Farming','多层立体高效种植','Multi-layer efficient planting',13],
+[2028,'基因编辑育种','Gene-edited Breeding','作物性状精准改造','Precise crop trait modification',13],
+[2030,'气候智慧型农业','Climate-smart Agriculture','适应气候变化的农业模式','Climate-adaptive farming',13],
+[2032,'内循环养鳗技术','Recirculating Eel Farming','循环水水产养殖','Recirculating aquaculture',13],
+[2035,'农业温室气体减排技术','Agricultural GHG Reduction','农业低碳生产技术','Low-carbon farming technology',13],
+[2038,'合成生物学农业','Synthetic Bio Agriculture','合成生物驱动的农业生产','Synthetic bio-driven farming',13],
+[2040,'绿色固氮技术','Green Nitrogen Fixation','替代化肥的生物固氮','Bio-nitrogen fixation replacing fertilizer',13],
+[2042,'环境 DNA 渔业监测','eDNA Fishery Monitoring','渔业资源无创监测','Non-invasive fishery monitoring',13],
+[2045,'声学渔业监测技术','Acoustic Fishery Monitoring','渔业资源声学评估','Acoustic fishery assessment',13],
+[2048,'高效生态增养殖技术','Efficient Eco-aquaculture','生态化水产养殖','Ecological aquaculture',13],
+[2050,'南极磷虾瞄准捕捞智能调控','Smart Krill Harvesting','精准渔业捕捞','Precision fishery harvesting',13],
+[2052,'黄条鰤苗种规模化繁育','Yellowtail Amberjack Breeding','名贵鱼类育苗','Valuable fish hatchery',13],
+[2055,'中华蛸人工育苗及养成','Octopus Farming','头足类养殖技术','Cephalopod aquaculture',13],
+
+[2026,'海水淡化技术','Desalination Technology','海水资源淡化利用','Seawater desalination utilization',14],
+[2028,'生态环境智能监测预警技术','Eco-monitoring & Warning','环境实时监测预警','Real-time environmental monitoring',14],
+[2030,'近海渔业资源监测评估技术','Inshore Fishery Assessment','近海资源管理技术','Inshore resource management',14],
+[2035,'海洋贝藻养殖碳汇监测核算','Shellfish & Algae Carbon Accounting','蓝碳核算技术','Blue carbon accounting',14],
+[2038,'海洋牧场智能化技术','Smart Marine Ranching','海洋牧场智能管控','Intelligent marine ranch management',14],
+[2040,'海洋生物资源高值化利用','Marine Bioresource Valorization','海洋产物深加工','Marine product deep processing',14],
+[2042,'蓝碳工程技术','Blue Carbon Engineering','海洋碳汇提升技术','Ocean carbon sink enhancement',14],
+[2045,'深远海养殖装备技术','Deep-sea Aquaculture Equipment','大型深远海养殖工船/网箱','Large deep-sea aquaculture vessels',14],
+[2050,'深海资源开发技术','Deep-sea Resource Development','深海油气/矿产开发','Deep-sea oil/gas/mineral extraction',14],
+
+[2026,'台海博弈升级','Taiwan Strait Escalation','大国博弈加剧 综合国力塑造不可逆态势','Great power rivalry intensifies',15],
+[2028,'西太平洋势力重组','West Pacific Power Realignment','科技力与经济内循环形成主导态势','Tech & economic dominance forms',15],
+[2029,'全球冲突风险高峰','Global Conflict Peak','三战风险存在但合大于冲 热战概率低','WWIII risk exists but cooperation prevails',15],
+[2030,'大国新平衡构建','New Great Power Balance','竞争下的脆弱平衡 以合谋利','Fragile balance, cooperation for profit',15],
+[2032,'新国际秩序确立','New International Order','大国间建立新恐怖平衡或势力范围划分','New power equilibrium or sphere division',15],
+[2032,'东大GDP登顶','China GDP #1','中国经济总量跃居世界第一','China becomes world\'s largest economy',15],
+[2035,'人民币国际化加速','RMB Internationalization','人民币国际地位上升至第二位','RMB rises to 2nd international currency',15],
+[2040,'全球货币权力转移','Global Monetary Power Shift','多极化货币体系形成 美元霸权终结','Multipolar currency system, USD hegemony ends',15],
+[2050,'新世界治理框架','New World Governance','大国协调机制取代旧有国际体系','Great power coordination replaces old system',15],
+
+[2026,'新型病原体监测','Novel Pathogen Surveillance','全球公共卫生预警体系强化','Global health warning system strengthened',16],
+[2028,'生物安全风险上升','Biosafety Risk Rise','基因编辑与合成生物学带来新型生物威胁','Gene editing & synthetic bio threats',16],
+[2030,'新病毒爆发','New Virus Outbreak','新型全球性公共卫生危机出现','Novel global public health crisis',16],
+[2032,'疫苗技术革命','Vaccine Tech Revolution','mRNA与纳米递送技术实现快速响应','mRNA & nano-delivery rapid response',16],
+[2035,'全球防疫体系重建','Global Pandemic System Rebuild','基于AI与大数据的疫情预测网络建成','AI & big data pandemic prediction network',16],
+[2040,'精准抗病毒疗法','Precision Antiviral Therapy','个性化RNA疗法应对新型病原体','Personalized RNA therapy for novel pathogens',16],
+[2045,'生物安全新纪元','Biosafety New Era','可编程细胞技术消除传统疫情威胁','Programmable cells eliminate pandemic threats',16],
+
+[2026,'极端气候事件频发','Extreme Climate Events','全球高温与洪涝灾害加剧','Global heat & flood disasters intensify',17],
+[2028,'气候危机成为核心议程','Climate Crisis Core Agenda','海平面上升与极端天气成国际焦点','Sea level rise & extreme weather in focus',17],
+[2030,'重大洪灾事件','Major Flood Events','水局过旺 洪水与极端降水灾害','Severe floods & extreme precipitation',17],
+[2032,'全球碳减排拐点','Carbon Reduction Turning Point','新能源技术突破推动碳排放逆转','New energy breakthroughs reverse emissions',17],
+[2035,'城市气候适应改造','Urban Climate Adaptation','沿海城市大规模防洪基建','Coastal city flood infrastructure',17],
+[2040,'气候工程启动','Climate Engineering Launch','太阳辐射管理与碳捕集工程实施','Solar radiation mgmt & carbon capture',17],
+[2050,'新生态平衡','New Ecological Balance','蓝碳工程与生态修复技术稳定气候','Blue carbon & eco-restoration stabilize climate',17],
+[2060,'环境修复时代','Environmental Restoration Era','大规模生态逆转技术投入使用','Large-scale eco-reversal technology deployed',17],
+[2120,'海平面上升危机','Sea Level Rise Crisis','大气升温导致部分城市被洪水淹没','Warming floods some coastal cities',17],
+
+[-3000,'古埃及文明兴起','Rise of Ancient Egypt','尼罗河流域统一国家形成','Unification along the Nile',18],
+[-2500,'胡夫金字塔建成','Great Pyramid of Giza','古埃及最大金字塔','Largest pyramid of Egypt',18],
+[-2070,'夏朝建立','Xia Dynasty Founded','中国第一个世袭王朝','First hereditary dynasty in China',18],
+[-1754,'汉谟拉比法典','Code of Hammurabi','巴比伦成文法典','Babylonian written law code',18],
+[-1600,'商朝建立','Shang Dynasty Founded','甲骨文与青铜器时代','Oracle bones & bronze age',18],
+[-1046,'西周建立','Western Zhou Founded','分封制与礼乐文明','Feudal system & ritual civilization',18],
+[-776,'首届古代奥运会','First Ancient Olympics','希腊奥林匹亚竞技会','Greek Olympic Games begin',18],
+[-563,'释迦牟尼诞生','Birth of Buddha','佛教创始人','Founder of Buddhism',18],
+[-551,'孔子诞生','Birth of Confucius','儒家思想创始人','Founder of Confucianism',18],
+[-509,'罗马共和国建立','Roman Republic Founded','元老院与执政官制度','Senate & consul system',18],
+[-500,'百家争鸣','Hundred Schools of Thought','中国思想大爆发时代','Era of Chinese philosophical flowering',18],
+[-334,'亚历山大东征','Alexander\'s Conquests','横跨欧亚非的帝国','Empire spanning Europe, Asia & Africa',18],
+[-221,'秦始皇统一中国','Qin Unification of China','书同文车同轨统一度量衡','Standardized writing, currency & measures',18],
+[-206,'西汉建立','Western Han Founded','丝绸之路开辟','Opening of the Silk Road',18],
+[-27,'罗马帝国建立','Roman Empire Founded','奥古斯都称帝','Augustus becomes Emperor',18],
+[105,'蔡伦改进造纸术','Cai Lun Improves Papermaking','推动人类文明传播','Advancing civilization through writing',18],
+[220,'三国时代','Three Kingdoms Era','魏蜀吴鼎立','Wei, Shu, Wu tripartite',18],
+[313,'米兰敕令','Edict of Milan','基督教在罗马帝国合法化','Christianity legalized in Rome',18],
+[476,'西罗马帝国灭亡','Fall of Western Rome','欧洲进入中世纪','Europe enters the Middle Ages',18],
+[618,'唐朝建立','Tang Dynasty Founded','中国封建社会鼎盛时期','Peak of Chinese feudal civilization',18],
+[622,'伊斯兰教创立','Founding of Islam','穆罕默德从麦加迁至麦地那','Muhammad\'s Hijra to Medina',18],
+[711,'阿拉伯帝国扩张','Arab Empire Expansion','横跨欧亚非的伊斯兰帝国','Islamic empire across three continents',18],
+[800,'查理曼大帝加冕','Charlemagne Crowned','法兰克帝国鼎盛','Peak of the Frankish Empire',18],
+[960,'宋朝建立','Song Dynasty Founded','经济文化科技高度繁荣','Economic, cultural & technological peak',18],
+[1088,'博洛尼亚大学建立','University of Bologna','欧洲第一所大学','First university in Europe',18],
+[1206,'蒙古帝国建立','Mongol Empire Founded','成吉思汗统一草原','Genghis Khan unites the steppes',18],
+[1215,'大宪章签署','Magna Carta','限制王权的里程碑','Milestone limiting royal power',18],
+[1271,'元朝建立','Yuan Dynasty Founded','蒙古入主中原','Mongols rule China',18],
+[1347,'黑死病席卷欧洲','Black Death in Europe','欧洲人口减少三分之一','Europe loses a third of its population',18],
+[1368,'明朝建立','Ming Dynasty Founded','驱逐蒙元恢复汉统','Expelling Mongols, restoring Han rule',18],
+[1405,'郑和下西洋','Zheng He\'s Voyages','七次远洋航行壮举','Seven epic maritime expeditions',18],
+[1440,'古腾堡印刷术','Gutenberg Printing Press','推动知识传播的革命','Revolution in knowledge dissemination',18],
+[1453,'君士坦丁堡陷落','Fall of Constantinople','拜占庭帝国终结 中世纪结束','End of Byzantine Empire & Middle Ages',18],
+[1492,'哥伦布发现新大陆','Columbus Discovers Americas','大航海时代开启','Age of Exploration begins',18],
+[1517,'马丁·路德宗教改革','Martin Luther\'s Reformation','新教运动兴起','Protestant movement begins',18],
+[1543,'哥白尼日心说','Copernican Heliocentrism','科学革命的起点','Dawn of the Scientific Revolution',18],
+[1564,'莎士比亚诞生','Birth of Shakespeare','英语文学巨匠','Giant of English literature',18],
+[1640,'英国资产阶级革命','English Civil War','议会与国王的战争','Parliament vs the Crown',18],
+[1644,'清朝建立','Qing Dynasty Founded','满族入关定鼎中原','Manchus conquer China',18],
+[1687,'牛顿《自然哲学的数学原理》','Newton\'s Principia','经典力学体系建立','Classical mechanics established',18],
+[1769,'瓦特改良蒸汽机','Watt\'s Steam Engine','工业革命的核心动力','Core engine of the Industrial Revolution',18],
+[1776,'美国独立宣言','US Declaration of Independence','美利坚合众国诞生','Birth of the United States',18],
+[1789,'法国大革命','French Revolution','自由平等博爱的呐喊','Liberty, Equality, Fraternity',18],
+[1804,'拿破仑称帝','Napoleon Crowned Emperor','法兰西第一帝国','First French Empire',18],
+[1840,'鸦片战争','Opium War','中国近代史开端','Beginning of modern Chinese history',18],
+[1848,'《共产党宣言》发表','Communist Manifesto','马克思主义诞生','Birth of Marxism',18],
+[1861,'美国南北战争','US Civil War','奴隶制终结','End of slavery in America',18],
+[1868,'明治维新','Meiji Restoration','日本走向近代化','Japan modernizes',18],
+[1894,'甲午中日战争','First Sino-Japanese War','中国半殖民地化加深','China\'s semi-colonization deepens',18],
+[1903,'莱特兄弟首飞','Wright Brothers First Flight','人类动力飞行时代开启','Powered flight era begins',18],
+[1911,'辛亥革命','Xinhai Revolution','推翻帝制建立民国','End of imperial China, Republic founded',18],
+[1914,'第一次世界大战','World War I','全球性战争爆发','Global war erupts',18],
+[1917,'俄国十月革命','October Revolution','苏维埃政权建立','Soviet state established',18],
+[1919,'五四运动','May Fourth Movement','中国新民主主义革命开端','Start of China\'s new democratic revolution',18],
+[1929,'大萧条','Great Depression','全球经济危机','Global economic crisis',18],
+[1931,'九一八事变','Mukden Incident','日本侵华开端','Start of Japanese invasion of China',18],
+[1937,'全面抗日战争','Second Sino-Japanese War','中国全民族抗战','China\'s full-scale resistance',18],
+[1939,'第二次世界大战','World War II','人类历史上最大规模战争','Largest war in human history',18],
+[1945,'联合国成立','United Nations Founded','战后国际秩序建立','Post-war international order',18],
+[1949,'中华人民共和国成立','PRC Founded','中国人民站起来了','New China is born',18],
+[1957,'人造卫星升空','Sputnik Launched','太空时代开启','Space age begins',18],
+[1969,'人类登月','Moon Landing','阿波罗11号登月','Apollo 11 lands on the Moon',18],
+[1971,'中国恢复联合国席位','PRC Joins UN','中国重返国际舞台','China returns to the world stage',18],
+[1978,'中国改革开放','China\'s Reform & Opening Up','经济腾飞的起点','Start of China\'s economic rise',18],
+[1989,'柏林墙倒塌','Fall of the Berlin Wall','冷战走向终结','Cold War nears its end',18],
+[1991,'苏联解体','Dissolution of the USSR','冷战正式结束','Cold War officially ends',18],
+[1994,'万维网诞生','Birth of the WWW','互联网时代来临','Internet era begins',18],
+[2001,'中国加入WTO','China Joins WTO','融入全球经济体系','China integrates into global economy',18],
+[2008,'北京奥运会','Beijing Olympics','中国走向世界舞台中心','China takes center stage',18],
+[2011,'社交媒体革命','Social Media Revolution','阿拉伯之春与信息传播','Arab Spring & information revolution',18],
+[2020,'新冠疫情','COVID-19 Pandemic','全球大流行病','Global pandemic',18]
+];
+
+const TECHS = T.map(d => ({
+  year:d[0],
+  name:lang==='zh'?d[1]:d[2],
+  desc:lang==='zh'?d[3]:d[4],
+  cat:d[5],
+  color:CATS[d[5]][3],
+  catName:catName(d[5]),
+  nameZh:d[1],nameEn:d[2],
+  descZh:d[3],descEn:d[4]
+}));
+
+function refreshTechsLang(){
+  TECHS.forEach(t=>{
+    t.name=lang==='zh'?t.nameZh:t.nameEn;
+    t.desc=lang==='zh'?t.descZh:t.descEn;
+    t.catName=catName(t.cat);
+  });
+}
+
+const CENTURY_SUM_ZH = {
+  '-3000':'古埃及 · 苏美尔 · 文明曙光',
+  '-2000':'夏商周 · 金字塔 · 青铜时代',
+  '-1000':'西周礼乐 · 古希腊城邦 · 轴心时代前夜',
+  0:'秦汉帝国 · 罗马帝国 · 丝绸之路',
+  100:'东汉 · 罗马盛期 · 造纸术',
+  200:'三国两晋 · 罗马危机',
+  300:'南北朝 · 基督教兴起',
+  400:'南北朝 · 罗马分裂',
+  500:'隋唐初 · 拜占庭 · 中世纪',
+  600:'盛唐 · 阿拉伯帝国',
+  700:'唐宋之交 · 伊斯兰黄金时代',
+  800:'中晚唐 · 加洛林王朝',
+  900:'五代十国 · 维京时代',
+  1000:'宋辽 · 十字军东征',
+  1100:'南宋金 · 中世纪盛期',
+  1200:'蒙古帝国 · 大宪章',
+  1300:'元朝 · 黑死病 · 文艺复兴前夜',
+  1400:'明朝 · 大航海 · 文艺复兴',
+  1500:'明朝 · 宗教改革 · 科学革命',
+  1600:'明末清初 · 启蒙运动',
+  1700:'清朝 · 工业革命 · 启蒙时代',
+  1800:'晚清 · 殖民扩张 · 近代化',
+  1900:'两次世界大战 · 革命 · 冷战',
+  2000:'信息技术革命 · 互联网普及 · 基因组计划 · 移动通信 · 大国博弈',
+  2100:'量子计算突破 · AGI觉醒 · 生物革命 · 星际探索 · 可控核聚变 · 新国际秩序 · 气候危机',
+  2200:'戴森球建设 · 意识数字化 · 可编程物质 · 星际殖民 · 时空工程 · 海平面危机',
+  2300:'深空文明 · 数字永生普及 · 虫洞探索 · 四维计算 · 环境修复',
+  2400:'星际联邦 · 超光速旅行 · 超越人类极限 · 新生态平衡',
+  2500:'银河文明 · 跨维度探索 · 宇宙工程'
+};
+const CENTURY_SUM_EN = {
+  '-3000':'Ancient Egypt · Sumer · Dawn of Civilization',
+  '-2000':'Xia, Shang, Zhou · Pyramids · Bronze Age',
+  '-1000':'Western Zhou · Greek City-States · Pre-Axial Age',
+  0:'Qin & Han · Roman Empire · Silk Road',
+  100:'Eastern Han · Roman Peak · Papermaking',
+  200:'Three Kingdoms · Roman Crisis',
+  300:'N-S Dynasties · Rise of Christianity',
+  400:'N-S Dynasties · Rome Divided',
+  500:'Sui & Early Tang · Byzantium · Early Middle Ages',
+  600:'High Tang · Arab Empire',
+  700:'Tang-Song Transition · Islamic Golden Age',
+  800:'Late Tang · Carolingian Dynasty',
+  900:'Five Dynasties · Viking Age',
+  1000:'Song & Liao · Crusades',
+  1100:'Southern Song & Jin · High Middle Ages',
+  1200:'Mongol Empire · Magna Carta',
+  1300:'Yuan Dynasty · Black Death · Pre-Renaissance',
+  1400:'Ming Dynasty · Age of Exploration · Renaissance',
+  1500:'Ming · Reformation · Scientific Revolution',
+  1600:'Ming-Qing Transition · Enlightenment',
+  1700:'Qing Dynasty · Industrial Revolution · Age of Enlightenment',
+  1800:'Late Qing · Colonial Expansion · Modernization',
+  1900:'World Wars · Revolutions · Cold War',
+  2000:'IT Revolution · Internet · Genome Project · Mobile · Geopolitics',
+  2100:'Quantum Computing · AGI · Bio Revolution · Space · Fusion · New Order · Climate',
+  2200:'Dyson Sphere · Consciousness Upload · Programmable Matter · Interstellar · Sea Level',
+  2300:'Deep Space Civ · Digital Immortality · Wormholes · 4D Computing · Eco-restoration',
+  2400:'Star Federation · FTL Travel · Beyond Human · Eco-balance',
+  2500:'Galactic Civ · Cross-dimensional · Cosmic Engineering'
+};
+
+const I18N = {
+  zh:{
+    hint:'滚轮缩放 · 拖拽平移 · 悬停查看详情',
+    yearSuffix:' 年',
+    millennium:'千年视图',
+    century:'世纪视图',
+    decade:'年代视图',
+    yearly:'年份视图',
+    detail:'详细视图',
+    ppy:' px/年',
+    selAll:'全选',
+    deselAll:'取消全选',
+    langBtn:'EN',
+    yearLabel:'年'
+  },
+  en:{
+    hint:'Scroll to zoom · Drag to pan · Hover for details',
+    yearSuffix:' AD',
+    millennium:'Millennium',
+    century:'Century',
+    decade:'Decade',
+    yearly:'Yearly',
+    detail:'Detail',
+    ppy:' px/yr',
+    selAll:'All',
+    deselAll:'None',
+    langBtn:'中文',
+    yearLabel:''
+  }
+};
+function t(k){return I18N[lang][k]}
+
+const catFilter = new Array(CATS.length).fill(true);
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, dpr;
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+const S = {
+  cx: 2050,
+  scale: 1.5,
+  tcx: 2050,
+  tscale: 1.5,
+  dragging: false,
+  dragX: 0,
+  dragCx: 0,
+  mx: -1,
+  my: -1,
+  hovered: null
+};
+
+function yearToX(y) { return (y - S.cx) * S.scale + W / 2; }
+function xToYear(x) { return (x - W / 2) / S.scale + S.cx; }
+
+function buildLegend() {
+  const el = document.getElementById('legend');
+  el.innerHTML = '';
+  CATS.forEach((c, i) => {
+    const d = document.createElement('div');
+    d.className = 'leg' + (catFilter[i] ? '' : ' off');
+    d.innerHTML = `<span class="leg-dot" style="background:${c[3]}"></span>${catName(i)}`;
+    d.onclick = () => { catFilter[i] = !catFilter[i]; d.classList.toggle('off'); updateSelBtn(); };
+    el.appendChild(d);
+  });
+  updateSelBtn();
+}
+
+function updateSelBtn(){
+  const btn = document.getElementById('btnSelAll');
+  const allOn = catFilter.every(v=>v);
+  btn.textContent = allOn ? t('deselAll') : t('selAll');
+  btn.classList.toggle('active', allOn);
+}
+
+function toggleSelectAll(){
+  const allOn = catFilter.every(v=>v);
+  catFilter.fill(!allOn);
+  buildLegend();
+}
+
+function toggleLang(){
+  lang = lang==='zh'?'en':'zh';
+  refreshTechsLang();
+  buildLegend();
+  document.getElementById('btnLang').textContent = t('langBtn');
+  document.getElementById('hint').textContent = t('hint');
+  document.title = lang==='zh'?'未来时间线 — 无限缩放':'Future Timeline — Infinite Zoom';
+}
+
+buildLegend();
+
+function getVisibleTechs() {
+  const y0 = xToYear(-100);
+  const y1 = xToYear(W + 100);
+  return TECHS.filter(t => t.year >= y0 && t.year <= y1 && catFilter[t.cat]);
+}
+
+function assignSlots(techs) {
+  const minGap = Math.max(80, 140 - S.scale * 2);
+  const slots = [];
+  techs.sort((a, b) => a.year - b.year || a.cat - b.cat);
+  for (const t of techs) {
+    let slot = 0;
+    while (true) {
+      if (!slots[slot]) slots[slot] = [];
+      const last = slots[slot][slots[slot].length - 1];
+      if (!last || Math.abs((t.year - last.year) * S.scale) >= minGap) {
+        slots[slot].push(t);
+        t.slot = slot;
+        break;
+      }
+      slot++;
+    }
+  }
+  return slots.length;
+}
+
+function getTickInterval() {
+  const ppu = S.scale;
+  if (ppu < 0.003) return 1000;
+  if (ppu < 0.02) return 500;
+  if (ppu < 0.05) return 200;
+  if (ppu < 0.15) return 100;
+  if (ppu < 0.5) return 50;
+  if (ppu < 1.5) return 20;
+  if (ppu < 4) return 10;
+  if (ppu < 12) return 5;
+  if (ppu < 30) return 2;
+  if (ppu < 80) return 1;
+  return 1;
+}
+
+function getDetailLevel() {
+  if (S.scale < 0.15) return 0;
+  if (S.scale < 1.5) return 1;
+  if (S.scale < 15) return 2;
+  return 3;
+}
+
+function drawBg() {
+  const g = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, W*.7);
+  g.addColorStop(0, '#0c1025');
+  g.addColorStop(1, '#06080f');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  if (S.scale < 5) {
+    ctx.strokeStyle = 'rgba(0,240,255,.03)';
+    ctx.lineWidth = 1;
+    const interval = getTickInterval();
+    const y0 = Math.floor(xToYear(0) / interval) * interval;
+    const y1 = Math.ceil(xToYear(W) / interval) * interval;
+    for (let y = y0; y <= y1; y += interval) {
+      const x = yearToX(y);
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawTimeline() {
+  const ty = H * 0.5;
+  const g = ctx.createLinearGradient(0, 0, W, 0);
+  g.addColorStop(0, 'rgba(0,240,255,0)');
+  g.addColorStop(0.15, 'rgba(0,240,255,.5)');
+  g.addColorStop(0.5, 'rgba(0,240,255,.8)');
+  g.addColorStop(0.85, 'rgba(0,240,255,.5)');
+  g.addColorStop(1, 'rgba(0,240,255,0)');
+  ctx.strokeStyle = g;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, ty);
+  ctx.lineTo(W, ty);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(0,240,255,.06)';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(0, ty);
+  ctx.lineTo(W, ty);
+  ctx.stroke();
+}
+
+function drawMarkers() {
+  const ty = H * 0.5;
+  const interval = getTickInterval();
+  const y0 = Math.floor(xToYear(0) / interval) * interval;
+  const y1 = Math.ceil(xToYear(W) / interval) * interval;
+  const detail = getDetailLevel();
+
+  ctx.textAlign = 'center';
+
+  for (let y = y0; y <= y1; y += interval) {
+    const x = yearToX(y);
+    if (x < -50 || x > W + 50) continue;
+
+    const isMajor = y % (interval * 5 === 0 ? interval * 5 : interval * (interval >= 100 ? 5 : 10)) === 0 || interval >= 100;
+
+    ctx.strokeStyle = isMajor ? 'rgba(0,240,255,.35)' : 'rgba(0,240,255,.12)';
+    ctx.lineWidth = isMajor ? 1.5 : 1;
+    ctx.beginPath();
+    ctx.moveTo(x, ty - (isMajor ? 12 : 6));
+    ctx.lineTo(x, ty + (isMajor ? 12 : 6));
+    ctx.stroke();
+
+    let label = '';
+    let fontSize = 11;
+    let color = '#5a6480';
+
+    if (interval >= 100) {
+      label = y + t('yearLabel');
+      fontSize = 13;
+      color = '#8a94b0';
+    } else if (interval >= 10) {
+      label = y + '';
+      fontSize = 11;
+      color = '#6a7490';
+    } else {
+      label = y + '';
+      fontSize = 10;
+      color = '#5a6480';
+    }
+
+    ctx.font = `${fontSize}px 'Orbitron','Noto Sans SC',monospace`;
+    ctx.fillStyle = color;
+    ctx.fillText(label, x, ty + 28);
+
+    if (detail <= 1 && interval >= 50) {
+      const century = Math.floor(y / 100) * 100;
+      const sumMap = lang==='zh'?CENTURY_SUM_ZH:CENTURY_SUM_EN;
+      const sum = sumMap[century] || sumMap[String(century)];
+      if (sum && Math.abs(y - century) < interval * 0.6) {
+        ctx.font = `300 12px 'Noto Sans SC',sans-serif`;
+        ctx.fillStyle = 'rgba(0,240,255,.35)';
+        const lines = wrapText(sum, Math.max(120, interval * S.scale * 0.8));
+        lines.forEach((line, i) => {
+          ctx.fillText(line, x, ty + 50 + i * 18);
+        });
+      }
+    }
+  }
+}
+
+function wrapText(text, maxW) {
+  const sep = lang==='zh'?'·':'·';
+  const words = text.split(sep);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    const test = line ? line + sep + w.trim() : w.trim();
+    if (ctx.measureText(test).width > maxW && line) {
+      lines.push(line);
+      line = w.trim();
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function drawTechs() {
+  const ty = H * 0.5;
+  const detail = getDetailLevel();
+  const techs = getVisibleTechs();
+  const numSlots = assignSlots(techs);
+  const slotH = detail >= 2 ? 52 : 36;
+
+  for (const t of techs) {
+    const x = yearToX(t.year);
+    const above = t.slot % 2 === 0;
+    const slotIdx = Math.floor(t.slot / 2) + 1;
+    const yOff = slotIdx * slotH;
+    const iy = above ? ty - yOff : ty + yOff;
+    const isHovered = S.hovered === t;
+
+    ctx.strokeStyle = isHovered ? t.color : `${t.color}33`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, ty + (above ? -14 : 14));
+    ctx.lineTo(x, iy + (above ? 14 : -14));
+    ctx.stroke();
+
+    const r = isHovered ? 6 : 4;
+    ctx.beginPath();
+    ctx.arc(x, iy, r, 0, Math.PI * 2);
+    ctx.fillStyle = t.color;
+    ctx.fill();
+    if (isHovered) {
+      ctx.beginPath();
+      ctx.arc(x, iy, 10, 0, Math.PI * 2);
+      ctx.fillStyle = `${t.color}22`;
+      ctx.fill();
+    }
+
+    if (detail >= 1) {
+      const nameSize = detail >= 3 ? 13 : detail >= 2 ? 12 : 10;
+      ctx.font = `700 ${nameSize}px 'Noto Sans SC',sans-serif`;
+      ctx.fillStyle = isHovered ? '#fff' : '#c0c8e0';
+      ctx.textAlign = 'center';
+      ctx.fillText(t.name, x, iy + (above ? -12 : 20));
+    }
+
+    if (detail >= 3) {
+      ctx.font = `300 10px 'Noto Sans SC',sans-serif`;
+      ctx.fillStyle = '#6a7490';
+      ctx.fillText(t.desc, x, iy + (above ? -28 : 36));
+    }
+
+    if (detail === 2 && isHovered) {
+      ctx.font = `300 10px 'Noto Sans SC',sans-serif`;
+      ctx.fillStyle = '#8a94b0';
+      ctx.fillText(t.desc, x, iy + (above ? -28 : 36));
+    }
+  }
+}
+
+function drawDecadeSummary() {
+  if (getDetailLevel() > 1) return;
+  const ty = H * 0.5;
+  const y0 = Math.floor(xToYear(0) / 10) * 10;
+  const y1 = Math.ceil(xToYear(W) / 10) * 10;
+  const filtered = TECHS.filter(t => catFilter[t.cat]);
+
+  ctx.textAlign = 'center';
+  for (let dec = y0; dec <= y1; dec += 10) {
+    const inDec = filtered.filter(t => t.year >= dec && t.year < dec + 10);
+    if (inDec.length === 0) continue;
+    const x = yearToX(dec + 5);
+    if (x < -100 || x > W + 100) continue;
+
+    const catCounts = {};
+    inDec.forEach(t => { catCounts[t.cat] = (catCounts[t.cat] || 0) + 1; });
+    const parts = Object.entries(catCounts).map(([c, n]) => `${catName(c)}×${n}`);
+    const sum = parts.join('  ');
+
+    ctx.font = `300 10px 'Noto Sans SC',sans-serif`;
+    ctx.fillStyle = 'rgba(0,240,255,.2)';
+    ctx.fillText(sum, x, ty + 46);
+  }
+}
+
+function drawUI() {
+  const hudYear = document.getElementById('hud-year');
+  const hudScale = document.getElementById('hud-scale');
+  const cy = xToYear(W / 2);
+  hudYear.textContent = Math.round(cy) + t('yearSuffix');
+
+  let scaleDesc = '';
+  if (S.scale < 0.05) scaleDesc = t('millennium');
+  else if (S.scale < 0.3) scaleDesc = t('century');
+  else if (S.scale < 3) scaleDesc = t('decade');
+  else if (S.scale < 15) scaleDesc = t('yearly');
+  else scaleDesc = t('detail');
+  hudScale.textContent = `${scaleDesc} · ${S.scale.toFixed(2)}${t('ppy')}`;
+}
+
+function hitTest() {
+  if (S.mx < 0) { S.hovered = null; return; }
+  const ty = H * 0.5;
+  const detail = getDetailLevel();
+  const techs = getVisibleTechs();
+  const slotH = detail >= 2 ? 52 : 36;
+  let best = null, bestDist = 20;
+
+  for (const t of techs) {
+    const x = yearToX(t.year);
+    const above = t.slot % 2 === 0;
+    const slotIdx = Math.floor(t.slot / 2) + 1;
+    const iy = above ? ty - slotIdx * slotH : ty + slotIdx * slotH;
+    const dx = S.mx - x;
+    const dy = S.my - iy;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < bestDist) { bestDist = d; best = t; }
+  }
+  S.hovered = best;
+
+  const tt = document.getElementById('tooltip');
+  if (best) {
+    tt.classList.add('show');
+    document.getElementById('tt-year').textContent = best.year + t('yearSuffix');
+    document.getElementById('tt-name').textContent = best.name;
+    document.getElementById('tt-name').style.color = best.color;
+    document.getElementById('tt-desc').textContent = best.desc;
+    document.getElementById('tt-cat').textContent = best.catName;
+    document.getElementById('tt-cat').style.color = best.color;
+    let tx = S.mx + 16, tty = S.my - 20;
+    if (tx + 280 > W) tx = S.mx - 296;
+    if (tty < 10) tty = 10;
+    tt.style.left = tx + 'px';
+    tt.style.top = tty + 'px';
+  } else {
+    tt.classList.remove('show');
+  }
+}
+
+function render() {
+  S.cx += (S.tcx - S.cx) * 0.12;
+  S.scale += (S.tscale - S.scale) * 0.12;
+
+  if (Math.abs(S.tcx - S.cx) < 0.001) S.cx = S.tcx;
+  if (Math.abs(S.tscale - S.scale) < 0.0001) S.scale = S.tscale;
+
+  ctx.clearRect(0, 0, W, H);
+  drawBg();
+  drawTimeline();
+  drawMarkers();
+  drawDecadeSummary();
+  drawTechs();
+  drawUI();
+  hitTest();
+  requestAnimationFrame(render);
+}
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const my = xToYear(e.clientX);
+  const factor = e.deltaY > 0 ? 0.82 : 1.22;
+  S.tscale = Math.max(0.002, Math.min(300, S.tscale * factor));
+  S.tcx = my - (e.clientX - W / 2) / S.tscale;
+}, { passive: false });
+
+canvas.addEventListener('mousedown', e => {
+  S.dragging = true;
+  S.dragX = e.clientX;
+  S.dragCx = S.tcx;
+});
+canvas.addEventListener('mousemove', e => {
+  S.mx = e.clientX;
+  S.my = e.clientY;
+  if (S.dragging) {
+    S.tcx = S.dragCx - (e.clientX - S.dragX) / S.scale;
+    S.dragCx = S.tcx;
+    S.dragX = e.clientX;
+  }
+});
+canvas.addEventListener('mouseup', () => { S.dragging = false; });
+canvas.addEventListener('mouseleave', () => { S.dragging = false; S.mx = -1; S.my = -1; });
+
+let touchDist = 0, touchCx = 0, touchScale = 0;
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) {
+    S.dragging = true;
+    S.dragX = e.touches[0].clientX;
+    S.dragCx = S.tcx;
+  } else if (e.touches.length === 2) {
+    S.dragging = false;
+    const dx = e.touches[1].clientX - e.touches[0].clientX;
+    const dy = e.touches[1].clientY - e.touches[0].clientY;
+    touchDist = Math.sqrt(dx * dx + dy * dy);
+    touchCx = S.tcx;
+    touchScale = S.tscale;
+  }
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  if (e.touches.length === 1 && S.dragging) {
+    S.tcx = S.dragCx - (e.touches[0].clientX - S.dragX) / S.scale;
+    S.dragCx = S.tcx;
+    S.dragX = e.touches[0].clientX;
+  } else if (e.touches.length === 2) {
+    const dx = e.touches[1].clientX - e.touches[0].clientX;
+    const dy = e.touches[1].clientY - e.touches[0].clientY;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const ratio = d / touchDist;
+    S.tscale = Math.max(0.002, Math.min(300, touchScale * ratio));
+    const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const my = (midX - W / 2) / touchScale + touchCx;
+    S.tcx = my - (midX - W / 2) / S.tscale;
+  }
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchend', () => { S.dragging = false; });
+
+window.addEventListener('keydown', e => {
+  const step = 50 / S.scale;
+  if (e.key === 'ArrowLeft') S.tcx -= step;
+  if (e.key === 'ArrowRight') S.tcx += step;
+  if (e.key === '+' || e.key === '=') S.tscale = Math.min(300, S.tscale * 1.3);
+  if (e.key === '-') S.tscale = Math.max(0.002, S.tscale / 1.3);
+  if (e.key === 'Home') { S.tcx = 2050; S.tscale = 1.5; }
+});
+
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
